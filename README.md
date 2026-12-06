@@ -49,4 +49,7 @@ Python، scikit-learn، XGBoost، SHAP، sentence-transformers، Chroma، Stream
 
 ## الخطة
 
-12 أسبوعاً في ست مراحل: تحضير، بيانات، نموذج، RAG ووكيل، واجهة، تقييم وتسليم.
+حسب نشاط الفريق
+م/سيـــــــــــــــاف الشاوش
+م/عبد الحكيــــــم القدسي 
+#CYBER SECURITY
