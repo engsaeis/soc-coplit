@@ -1,0 +1,28 @@
+# Python
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Secrets
+.env
+.envrc
+.streamlit/secrets.toml
+
+# Data and generated files (large or private)
+*.csv
+data/raw/
+kb_db/
+reports/
+proposals.json
+enterprise-attack.json
+
+# Editor / misc
+.vscode/
+tempCodeRunnerFile.py
+fix_search.py
+fix_load.py
+make_ignore.py
+.agents/
