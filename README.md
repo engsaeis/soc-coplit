@@ -49,7 +49,6 @@ Python، scikit-learn، XGBoost، SHAP، sentence-transformers، Chroma، Stream
 
 ## الخطة
 
-حسب نشاط الفريق
+حسب نشاط المهندس
 م/سيـــــــــــــــاف الشاوش
-م/عبد الحكيــــــم القدسي 
 #CYBER SECURITY
