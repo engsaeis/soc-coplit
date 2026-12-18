@@ -31,3 +31,5 @@ fix_agent2.py
 fix_dos.py
 fix_agent3.py
 fix_dash.py
+fix_heartbleed.py
+check_heartbleed.py
