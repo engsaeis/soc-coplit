@@ -26,7 +26,7 @@ def run_agent(alert_id):
     client = genai.Client()
     config = types.GenerateContentConfig(
         system_instruction=SYSTEM,
-        tools=[types.Tool(function_declarations=TOOLS)],
+        tools=[types.Tool(function_declarations=[x for x in TOOLS if x["name"] != "search_logs"])],
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     )
     contents = [types.Content(role="user", parts=[
