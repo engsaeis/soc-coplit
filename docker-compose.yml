@@ -1,0 +1,14 @@
+services:
+  dashboard:
+    build: .
+    ports:
+      - "8501:8501"
+    environment:
+      - GEMINI_API_KEY
+    volumes:
+      - ./clean.csv:/app/clean.csv:ro
+      - ./kb_db:/app/kb_db
+      - ./enterprise-attack.json:/app/enterprise-attack.json:ro
+      - ./knowledge:/app/knowledge:ro
+      - ./reports:/app/reports
+      - ./proposals.json:/app/proposals.json
