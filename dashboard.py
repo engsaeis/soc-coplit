@@ -8,6 +8,7 @@ from tools import (load_data, load_model, get_alert, explain_alert,
                    search_logs, lookup_attack, search_playbooks,
                    propose_action, list_proposals, decide_proposal)
 from ui_theme import apply_theme
+from agent import run_agent
 
 st.set_page_config(page_title="SOC Copilot", page_icon="🛡️", layout="wide")
 apply_theme()
@@ -114,7 +115,7 @@ def run_command(cmd):
         return "خطأ: " + str(ex)
 
 
-PAGES = ["🏠 الرئيسية", "🚨 التنبيهات", "💻 Terminal", "✅ الموافقات", "📄 التقارير"]
+PAGES = ["🏠 الرئيسية", "🚨 التنبيهات", "💻 Terminal", "✅ الموافقات", "📄 التقارير", "🤖 تحقيق الوكيل"]
 st.sidebar.title("🛡️ SOC Copilot")
 page = st.sidebar.radio("القائمة", PAGES)
 
@@ -209,6 +210,28 @@ elif page == PAGES[3]:
     allp = list_proposals()
     if allp:
         st.dataframe(pd.DataFrame(allp), use_container_width=True)
+
+elif page == PAGES[5]:
+    st.subheader("تحقيق الوكيل في تنبيه")
+    st.caption("كل تحقيق يستهلك نحو 6 طلبات من حد Gemini المجاني (20 طلباً يومياً).")
+    aid = st.selectbox("اختر alert_id", alerts["alert_id"], key="agent_alert")
+    if st.button("🤖 حقق"):
+        with st.spinner("الوكيل يحقق..."):
+            try:
+                st.session_state["agent_out"] = run_agent(int(aid))
+            except Exception as ex:
+                st.session_state["agent_out"] = {"error": str(ex)[:300]}
+    out = st.session_state.get("agent_out")
+    if out:
+        if "error" in out:
+            st.error(out["error"])
+        else:
+            st.markdown("### الرسالة النهائية")
+            st.markdown(out["final"])
+            st.markdown("### خطوات الأدوات")
+            for t in out["trace"]:
+                st.code("%s. %s %s" % (t["step"], t["tool"], t["args"]), language="text")
+            st.info("المقترح يظهر في صفحة الموافقات بحالة pending.")
 
 else:
     files = sorted((Path.cwd() / "reports").glob("*.md"), reverse=True)

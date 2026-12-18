@@ -26,3 +26,8 @@ fix_search.py
 fix_load.py
 make_ignore.py
 .agents/
+fix_agent.py
+fix_agent2.py
+fix_dos.py
+fix_agent3.py
+fix_dash.py
