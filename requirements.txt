@@ -10,3 +10,4 @@ joblib
 plotly
 chromadb
 sentence-transformers
+google-genai
