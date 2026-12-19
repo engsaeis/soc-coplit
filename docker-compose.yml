@@ -6,9 +6,9 @@ services:
     environment:
       - GEMINI_API_KEY
     volumes:
-      - ./clean.csv:/app/clean.csv:ro
+      - ./clean.csv:/app/clean.csv
       - ./kb_db:/app/kb_db
-      - ./enterprise-attack.json:/app/enterprise-attack.json:ro
-      - ./knowledge:/app/knowledge:ro
+      - ./enterprise-attack.json:/app/enterprise-attack.json
+      - ./knowledge:/app/knowledge
       - ./reports:/app/reports
       - ./proposals.json:/app/proposals.json
