@@ -308,7 +308,7 @@ def gauge(value, title):
 
 
 PAGES = ["🏠 Command center", "🚨 Alert queue", "🔬 Investigation", "✅ Approvals",
-         "📚 Intel", "💻 Terminal and control", "📄 Reports", "📊 Models"]
+         "📚 Intel", "💻 Terminal and control", "📄 Reports", "📊 Models", "📖 Project guide"]
 with st.sidebar:
     st.markdown("<div class='brand'>SOC Copilot</div>", unsafe_allow_html=True)
     st.markdown("<span class='live'></span><span style='color:#8FA3C0;font-size:13px'>"
@@ -400,6 +400,44 @@ elif page == PAGES[2]:
                 st.session_state["agent_out"] = run_agent(int(aid))
             except Exception as ex:
                 st.session_state["agent_out"] = {"error": str(ex)[:300]}
+    st.markdown("<style>.panel{line-height:1.8;font-size:15px;padding:18px 22px}"
+                ".step{line-height:1.65}.step b{margin-right:6px}</style>", unsafe_allow_html=True)
+    st.caption("Offline test: runs the local tools only (no Gemini, no quota, no proposal).")
+    if st.button("🧪 Run offline test (no API)"):
+        try:
+            a = get_alert(int(aid))
+            e = explain_alert(int(aid), top_n=5)
+            drivers = [f["feature"] for f in e["top_features"] if f.get("pushes_toward") == "ATTACK"][:3]
+            query = ("denial of service attack network traffic" if a["predicted"] == "ATTACK"
+                     else "normal benign network traffic false positive")
+            pbs = search_playbooks(query, n_results=3)
+            mitre = lookup_attack("denial of service", limit=2) if a["predicted"] == "ATTACK" else []
+            st.session_state["offline_out"] = {"alert": int(aid), "pred": a["predicted"],
+                                               "prob": a["prob_attack"], "features": e["top_features"],
+                                               "query": query, "playbooks": pbs, "mitre": mitre}
+        except Exception as ex:
+            st.session_state["offline_out"] = {"error": str(ex)[:300]}
+    off = st.session_state.get("offline_out")
+    if off:
+        if "error" in off:
+            st.error(off["error"])
+        else:
+            st.markdown("#### Offline test result - alert %s" % off["alert"])
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Prediction", off["pred"])
+            c2.metric("Attack probability", "%.2f%%" % (off["prob"] * 100))
+            c3.metric("Closest playbook", off["playbooks"][0].get("source", "-") if off["playbooks"] else "-")
+            st.markdown("Top features pushing the prediction")
+            st.dataframe(pd.DataFrame(off["features"]), hide_index=True)
+            st.markdown("Playbook passages (search query: %s)" % off["query"])
+            for r in off["playbooks"]:
+                with st.expander("%s - %s" % (r.get("source"), r.get("section"))):
+                    st.write(r.get("text", ""))
+            if off["mitre"]:
+                st.markdown("MITRE ATT&CK candidates")
+                for m in off["mitre"]:
+                    st.markdown("- [%s %s](%s)" % (m["id"], m["name"], m.get("url", "")))
+            st.caption("Rule-based result from the local tools, not an LLM answer.")
     out = st.session_state.get("agent_out")
     if out:
         if "error" in out:
@@ -411,7 +449,8 @@ elif page == PAGES[2]:
                 st.markdown("<div class='step'><b>%s</b><div><b>%s</b><br>"
                             "<span style='color:#8FA3C0;font-size:13px'>%s</span></div></div>"
                             % (t["step"], t["tool"], str(t["args"])[:220]), unsafe_allow_html=True)
-            st.info("The proposal is waiting in Approvals with status pending.")
+            if not out.get("offline"):
+                st.info("The proposal is waiting in Approvals with status pending.")
 
 # ------------------------------------------------------------ Approvals
 elif page == PAGES[3]:
@@ -505,20 +544,34 @@ elif page == PAGES[5]:
                 "Test RAG on 30 questions": ([py, "test_rag_30.py"], False, 900),
                 "Rebuild the knowledge base": ([py, "build_kb.py"], False, 900),
                 "Evaluate the agent (3 new alerts)": ([py, "eval_agent.py"], True, 1800),
+                "Test search_logs": ([py, "test_search_logs.py"], False, 300),
+                "Test RAG (basic)": ([py, "test_rag.py"], False, 300),
+                "Test phishing playbook": ([py, "test_phishing.py"], False, 300),
+                "Test Gemini connection": ([py, "test_gemini.py"], True, 120),
+                "Run agent on top alert": ([py, "test_agent.py"], True, 900),
+                "Docker compose build": (["docker", "compose", "build"], False, 1800),
                 "Git status": (["git", "status", "-sb"], False, 60)}
-        pick = st.selectbox("Command", list(cmds))
-        cmd, gem, limit = cmds[pick]
-        st.code(" ".join(cmd), language="powershell")
-        ok = True
-        if gem:
-            st.markdown("<div class='warn'>Uses about 18 Gemini requests. Run it after the daily "
-                        "limit resets.</div>", unsafe_allow_html=True)
-            ok = st.checkbox("I understand this uses my daily Gemini quota", key="ok_cmd")
-        if st.button("Run command", disabled=not ok):
-            with st.spinner("Running..."):
+        ok = st.checkbox("I understand the Gemini tests use my daily quota", key="ok_cmd")
+        st.caption("Buttons with a key icon use Gemini and stay disabled until you tick the box.")
+        names = list(cmds)
+        clicked = None
+        for k in range(0, len(names), 3):
+            for col, nm in zip(st.columns(3), names[k:k + 3]):
+                uses_gemini = cmds[nm][1]
+                label = ("🔑 " if uses_gemini else "▶ ") + nm
+                if col.button(label, key="cmd_" + nm, disabled=(uses_gemini and not ok),
+                              use_container_width=True):
+                    clicked = nm
+        if clicked:
+            cmd, gem, limit = cmds[clicked]
+            st.code(" ".join(cmd), language="powershell")
+            with st.spinner("Running %s..." % clicked):
                 out, code = run_script(cmd, limit)
-            (st.success if code == 0 else st.error)("Exit code %s" % code)
-            st.code(out[-6000:] or "(no output)")
+            st.session_state["cmd_result"] = (clicked, code, out[-6000:])
+        res = st.session_state.get("cmd_result")
+        if res:
+            (st.success if res[1] == 0 else st.error)("%s - exit code %s" % (res[0], res[1]))
+            st.code(res[2] or "(no output)")
 
     with t3:
         st.caption("A real PowerShell on this computer. Each command runs in the folder you are in.")
@@ -581,6 +634,104 @@ elif page == PAGES[6]:
         st.download_button("Download report", text, file_name=pick)
 
 # ------------------------------------------------------------ Models
+elif page == PAGES[8]:
+    st.markdown("### Project guide")
+    st.markdown("<style>div[role='tabpanel'] [data-testid='stMarkdownContainer']"
+                "{direction:rtl;text-align:right;line-height:1.9;font-size:15px}</style>",
+                unsafe_allow_html=True)
+    g1, g2, g3, g4, g5 = st.tabs(["الفكرة", "كيف يعمل", "الصفحات والاختبارات",
+                                  "النتائج والحدود", "الحالة والخطوات"])
+    with g1:
+        st.markdown("""
+**SOC Copilot** مساعد ذكي لمحلل مركز العمليات الأمنية (SOC). يرتّب التنبيهات ويشرحها ويكتب مسودة تقرير الحادثة، **والقرار النهائي للمحلل البشري**.
+
+**المشكلة:** تنبيهات أمنية كثيرة ومعظمها إنذارات كاذبة، فيتأخر المحلل عن الحوادث الحقيقية.
+
+**المكونات الثلاثة:**
+
+1. **كشف الشذوذ (ML):** نموذج على حركة الشبكة (Isolation Forest خط أساس، ثم Random Forest وXGBoost) مع تفسير كل تنبيه بـ SHAP.
+2. **RAG:** استرجاع من MITRE ATT&CK وكتيبات الاستجابة مع ذكر المصدر. القاعدة: لا إجابة بلا مصدر.
+3. **وكيل ذكي (Agent):** يخطط خطوات التحقيق ويستدعي أدوات (حتى 6 جولات)، ثم يكتب التقرير ويقترح إجراءً.
+
+مشروع دفاعي على بيانات مسجلة. **الوكيل يقترح والمحلل يقرر**، وأي موافقة تُسجَّل فقط ولا يُنفَّذ شيء.
+""")
+    with g2:
+        st.markdown("""
+**مسار العمل (7 مراحل):** تنبيه جديد، ثم التصنيف والتفسير، ثم ترتيب الأولوية، ثم تحقيق الوكيل، ثم مسودة التقرير ومقترح الإجراء، ثم **موافقة المحلل** (من صفحة Approvals). إذا وافق يُسجَّل القرار، وإذا رفض يُغلق مع تسجيل السبب.
+
+**الأدوات السبع للوكيل (`agent_tools.py`):** `get_alert` و`search_logs` و`explain_alert` و`lookup_attack` و`search_playbooks` و`write_report` و`propose_action`.
+
+- `propose_action` تسجّل مقترحاً فقط وتحتاج موافقة المحلل.
+- الوكيل لا يملك أداة الموافقة (`decide_proposal`)، فهي للمحلل من الواجهة فقط.
+- الوكيل لا يرى `search_logs`، وهي متاحة للمحلل من صفحة Terminal.
+
+**النموذج اللغوي:** Gemini عبر Google AI Studio (الحساب المجاني نحو 20 طلباً في اليوم)، والتحقيق الواحد نحو 6 طلبات. طبقة الأدوات مستقلة عن النموذج، لذلك يعمل **زر الاختبار بدون API** في صفحة Investigation بالأدوات المحلية فقط.
+""")
+    with g3:
+        st.markdown("""
+**صفحات اللوحة:**
+
+| الصفحة | ما تفعله |
+| --- | --- |
+| Command center | ملخص: عدد التنبيهات والهجمات المتوقعة والمعلّقة |
+| Alert queue | قائمة التنبيهات مع فلتر حسب التصنيف والخطورة |
+| Investigation | احتمال الهجوم وتفسير SHAP، وزر الوكيل، وزر الاختبار بدون API |
+| Approvals | المقترحات المعلّقة: موافقة أو رفض (تسجيل فقط) |
+| Intel | البحث في الكتيبات (RAG) وMITRE ATT&CK والسجلات |
+| Terminal and control | أوامر المحلل وأزرار الاختبارات وPowerShell محلي |
+| Reports | تقارير الوكيل المحفوظة |
+| Models | مقاييس النماذج والرسوم |
+
+**الاختبارات** (من Terminal and control ثم Project commands). علامة Gemini تعني أنها تستهلك الحصة اليومية:
+
+| الزر | يشغّل | Gemini |
+| --- | --- | --- |
+| Test the tools | `test_tools.py` | لا |
+| Test search_logs | `test_search_logs.py` | لا |
+| Test RAG (basic) | `test_rag.py` | لا |
+| Test RAG on 30 questions | `test_rag_30.py` | لا |
+| Test phishing playbook | `test_phishing.py` | لا |
+| Test Gemini connection | `test_gemini.py` | نعم |
+| Run agent on top alert | `test_agent.py` | نعم |
+| Evaluate the agent (3 new alerts) | `eval_agent.py` | نعم (نحو 18 طلباً) |
+| Rebuild the knowledge base | `build_kb.py` | لا |
+| Docker compose build | `docker compose build` | لا |
+""")
+    with g4:
+        st.markdown("""
+**النماذج (فئة الهجوم، اختبار من نفس اليوم):**
+
+| النموذج | Precision | Recall | F1 | إنذارات كاذبة |
+| --- | --- | --- | --- | --- |
+| Isolation Forest | 0.358 | 0.011 | 0.021 | 0.97% |
+| Random Forest | 0.998 | 0.998 | 0.998 | 0.09% |
+| XGBoost | 0.999 | 1.000 | 0.999 | 0.06% |
+
+**RAG (30 سؤالاً):** top1 = 25/30 وtop3 = 28/30. الأسئلة كتبها Claude فليست محايدة تماماً، وفيها إخفاق حقيقي في سؤال DoS.
+
+**حدود يجب ذكرها في التقرير:**
+
+- التدريب والاختبار من نفس اليوم ونفس أنواع الهجمات (DoS وHeartbleed)، ولم نختبر هجوماً لم يره النموذج.
+- عينات Heartbleed قليلة (11)، وفي وسوم CIC-IDS2017 أخطاء معروفة.
+- الكتيبات الستة كتبها Claude من معلومات عامة ولم يراجعها مختص.
+- السجلات الاصطناعية منفصلة وغير مرتبطة بالتنبيهات.
+- تقييم الوكيل الكامل (10 تنبيهات) لم يكتمل بسبب حد 20 طلباً يومياً، وزمن التحقيق نحو 264 إلى 360 ثانية.
+""")
+    with g5:
+        st.markdown("""
+**الحالة (حتى 19 ديسمبر 2026):** التقدم التقريبي 85 إلى 88% (تقدير وليس رقماً مقاساً). شاشة تسجيل الدخول تعمل، والمستودع محدّث، وسكربتات الاختبار المحلية تعمل، والـ Docker في مرحلة البناء.
+
+**الخطوات المتبقية:**
+
+1. إكمال `docker compose build` ثم `docker compose up` والتحقق من اللوحة داخل الحاوية.
+2. تقييم الوكيل على الأيام (3 تنبيهات يومياً) حتى 10 تنبيهات، وتجربة زر Run agent بعد تجدد الحصة.
+3. توسيع RAG: مقاطع NIST SP 800-61 من مصدر نتحقق منه، ومراجعة الكتيبات، وتحسين كتيب DoS.
+4. التقييم: 20 محاولة حقن أوامر، والتحقق على UNSW-NB15، وتحليل الأخطاء.
+5. التقرير النهائي والعرض وفيديو احتياطي، وتأكيد تسجيل المشروع مع الدكتور وسؤاله عن النموذج اللغوي المسموح.
+
+هذه الصفحة نص ثابت، فإذا تقدّم المشروع يُحدَّث نصها في `dashboard.py`.
+""")
+
 else:
     st.markdown("### Models")
     res = pd.DataFrame({"Model": ["Isolation Forest", "Random Forest", "XGBoost"],
